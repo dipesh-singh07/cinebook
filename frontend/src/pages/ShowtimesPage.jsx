@@ -102,12 +102,12 @@ const ShowtimesPage = () => {
         )}
       </div>
 
-      <div className="date-strip" role="group" aria-label="Select show date">
+      <div className="date-strip cinematix-date-strip" role="group" aria-label="Select show date">
         {upcomingDates.map((d) => (
           <button
             key={d.value}
             type="button"
-            className="date-pill"
+            className="date-pill cinematix-date-pill"
             aria-pressed={selectedDate === d.value}
             onClick={() => setSelectedDate(d.value)}
           >

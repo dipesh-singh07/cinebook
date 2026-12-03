@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Calendar, Clock, MapPin, RefreshCw, ShieldCheck, Ticket } from "lucide-react";
+import { ArrowLeft, Calendar, Clock, MapPin, RefreshCw, ShieldCheck, Ticket, X } from "lucide-react";
 import toast from "react-hot-toast";
 import CheckoutDialog from "../components/CheckoutDialog";
+import ImageWithFallback from "../components/ImageWithFallback";
 import SeatMap from "../components/SeatMap";
 import { useAuth } from "../context/AuthContext";
 import { useBooking } from "../context/BookingContext";
-import { formatDisplayTime } from "../hooks/useDates";
+import { formatDisplayTime, useUpcomingDates } from "../hooks/useDates";
 import { getErrorMessage } from "../services/api";
 import { bookingService } from "../services/bookingService";
 import { showService } from "../services/showService";
@@ -16,6 +17,7 @@ const SeatSelectionPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated } = useAuth();
+  const upcomingDates = useUpcomingDates(7);
   const {
     syncShowContext,
     selectedSeats,
@@ -29,6 +31,8 @@ const SeatSelectionPage = () => {
   } = useBooking();
 
   const [show, setShow] = useState(null);
+  const [siblingShows, setSiblingShows] = useState([]);
+  const [activeDate, setActiveDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [holding, setHolding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -45,16 +49,30 @@ const SeatSelectionPage = () => {
     setError("");
     try {
       const data = await showService.getShowById(showId);
-      setShow(data.show);
+      const loadedShow = data.show;
+      setShow(loadedShow);
+      setActiveDate(loadedShow?.date || "");
+
       setSelectedSeats((prev) =>
         prev.filter((sel) => {
-          const fresh = data.show?.seats?.find((s) => s.seatNumber === sel.seatNumber);
+          const fresh = loadedShow?.seats?.find((s) => s.seatNumber === sel.seatNumber);
           return (
             fresh &&
             (fresh.status === "available" || (fresh.status === "held" && fresh.heldByMe))
           );
         })
       );
+
+      if (loadedShow?.movie?._id && loadedShow?.theatre?.city) {
+        showService
+          .getShows({
+            movieId: loadedShow.movie._id,
+            city: loadedShow.theatre.city,
+            date: loadedShow.date,
+          })
+          .then((res) => setSiblingShows(res.shows || []))
+          .catch(() => {});
+      }
     } catch (err) {
       setError(getErrorMessage(err, "Unable to load show seat layout."));
     } finally {
@@ -65,6 +83,33 @@ const SeatSelectionPage = () => {
   useEffect(() => {
     fetchShow();
   }, [fetchShow]);
+
+  const handleDateSwitch = async (nextDate) => {
+    setActiveDate(nextDate);
+    if (!show?.movie?._id) return;
+    try {
+      const res = await showService.getShows({
+        movieId: show.movie._id,
+        city: show.theatre?.city,
+        date: nextDate,
+      });
+      const list = res.shows || [];
+      setSiblingShows(list);
+      if (list.length > 0 && list[0]._id !== showId) {
+        navigate(`/shows/${list[0]._id}/seats`);
+      } else if (list.length === 0) {
+        toast("No shows scheduled on that date for this city.");
+      }
+    } catch {
+      toast.error("Could not load shows for that date.");
+    }
+  };
+
+  const theatreShows = useMemo(() => {
+    if (!show?.theatre?._id) return siblingShows;
+    const sameTheatre = siblingShows.filter((s) => s.theatre?._id === show.theatre._id);
+    return sameTheatre.length > 0 ? sameTheatre : siblingShows;
+  }, [siblingShows, show]);
 
   const handleToggleSeat = (seat) => {
     const alreadySelected = selectedSeats.some((s) => s.seatNumber === seat.seatNumber);
@@ -177,83 +222,116 @@ const SeatSelectionPage = () => {
   const theatre = show.theatre || {};
 
   return (
-    <div className="container seat-page-container" style={{ paddingTop: "1.5rem" }}>
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "1rem",
-        }}
-      >
-        <div>
-          <Link
-            to={`/movies/${movie._id}/showtimes`}
-            className="btn btn-ghost btn-sm"
-            style={{ paddingInline: 0 }}
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Change Showtime
-          </Link>
-          <h1 className="section-title" style={{ marginTop: "0.35rem" }}>
-            {movie.title}
-          </h1>
-          <p
-            style={{
-              color: "var(--muted)",
-              fontSize: "0.9rem",
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "0.5rem 1rem",
-              marginTop: "0.3rem",
-            }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-              <MapPin size={14} aria-hidden="true" />
-              {theatre.name}, {theatre.city}
-            </span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-              <Calendar size={14} aria-hidden="true" />
-              {show.date}
-            </span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-              <Clock size={14} aria-hidden="true" />
-              {formatDisplayTime(show.startTime)} • {show.format} • {show.screenName}
-            </span>
-          </p>
-        </div>
-
+    <div className="container seat-page-container" style={{ paddingTop: "1.25rem" }}>
+      {/* Top Bar + 7-Day Date Strip (Cinematix Style) */}
+      <div className="cinematix-topbar">
+        <Link
+          to={`/movies/${movie._id}/showtimes`}
+          className="btn btn-secondary btn-sm"
+          style={{ borderRadius: "var(--radius-pill)" }}
+        >
+          <ArrowLeft size={15} aria-hidden="true" />
+          All Showtimes
+        </Link>
+        <span className="badge">
+          <MapPin size={12} aria-hidden="true" />
+          {theatre.name}, {theatre.city} • {show.screenName}
+        </span>
         <button type="button" className="btn btn-secondary btn-sm" onClick={fetchShow}>
           <RefreshCw size={14} aria-hidden="true" />
-          Refresh Seats ({show.availableSeats} free)
+          {show.availableSeats} seats free
         </button>
       </div>
 
-      <div className="seat-layout">
-        <SeatMap show={show} selectedSeats={selectedSeats} onToggleSeat={handleToggleSeat} />
+      <div className="date-strip cinematix-date-strip" role="group" aria-label="Switch show date">
+        {upcomingDates.map((d) => (
+          <button
+            key={d.value}
+            type="button"
+            className="date-pill cinematix-date-pill"
+            aria-pressed={(activeDate || show.date) === d.value}
+            onClick={() => handleDateSwitch(d.value)}
+          >
+            <span className="date-day">{d.dayShort}</span>
+            <span className="date-num">{d.dateNum}</span>
+            <span className="date-day">{d.monthShort}</span>
+          </button>
+        ))}
+      </div>
 
-        <aside className="booking-summary-card" aria-label="Booking summary">
-          <h2 style={{ fontSize: "1.2rem", fontWeight: 700 }}>Booking Summary</h2>
+      {/* Cinematix Split-Pane Workspace */}
+      <div className="cinematix-split">
+        {/* Left Pane: Movie Info, Showtime Pills, Selected Ticket Chips, Checkout CTA */}
+        <aside className="cinematix-left" aria-label="Show and ticket summary">
+          <div className="cinematix-movie-head">
+            <ImageWithFallback
+              src={movie.poster}
+              alt={`${movie.title} poster`}
+              variant="poster"
+              className="cinematix-poster"
+            />
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", minWidth: 0 }}>
+              <h1 style={{ fontSize: "clamp(1.35rem, 2.2vw, 1.75rem)", fontWeight: 800 }}>
+                {movie.title}
+              </h1>
+              <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>
+                {show.date} • {movie.duration ? `${Math.floor(movie.duration / 60)}h ${movie.duration % 60}m` : ""} • {show.language}
+              </p>
 
-          <div className="summary-line">
-            <span style={{ color: "var(--muted)" }}>Theatre</span>
-            <span style={{ fontWeight: 600, textAlign: "right" }}>{theatre.name}</span>
-          </div>
-
-          <div className="summary-line">
-            <span style={{ color: "var(--muted)" }}>Showtime</span>
-            <span style={{ fontWeight: 600 }}>
-              {show.date} • {formatDisplayTime(show.startTime)}
-            </span>
+              <div className="cinematix-scores">
+                <div>
+                  <span className="score-label">Rating</span>
+                  <strong className="score-val">{Number(movie.rating || 8).toFixed(1)}/10</strong>
+                </div>
+                <div>
+                  <span className="score-label">Rated</span>
+                  <strong className="score-val">{movie.certificate || "UA"}</strong>
+                </div>
+                <div>
+                  <span className="score-label">Format</span>
+                  <strong className="score-val">{show.format}</strong>
+                </div>
+              </div>
+            </div>
           </div>
 
           <hr className="summary-divider" />
 
+          {/* Showtime Switcher */}
           <div>
-            <div className="summary-line" style={{ marginBottom: "0.6rem" }}>
-              <span style={{ color: "var(--muted)" }}>
-                Selected Seats ({selectedSeats.length}/10)
+            <div className="summary-line" style={{ marginBottom: "0.65rem" }}>
+              <span style={{ color: "var(--muted)", fontSize: "0.84rem", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Clock size={14} aria-hidden="true" />
+                Selected Time
+              </span>
+              <span style={{ fontSize: "0.8rem", color: "var(--muted)" }}>{theatre.name}</span>
+            </div>
+            <div className="cinematix-time-grid">
+              {(theatreShows.length > 0 ? theatreShows : [show]).map((s) => {
+                const isActive = s._id === show._id;
+                return (
+                  <button
+                    key={s._id}
+                    type="button"
+                    aria-pressed={isActive}
+                    className={`cinematix-time-pill ${isActive ? "active" : ""}`}
+                    onClick={() => !isActive && navigate(`/shows/${s._id}/seats`)}
+                  >
+                    {formatDisplayTime(s.startTime)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <hr className="summary-divider" />
+
+          {/* Selected Ticket Chips */}
+          <div>
+            <div className="summary-line" style={{ marginBottom: "0.65rem" }}>
+              <span style={{ color: "var(--muted)", fontSize: "0.84rem", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Ticket size={14} aria-hidden="true" />
+                Selected Tickets ({selectedSeats.length}/10)
               </span>
               {selectedSeats.length > 0 && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={clearSelection}>
@@ -264,73 +342,86 @@ const SeatSelectionPage = () => {
 
             {selectedSeats.length === 0 ? (
               <p style={{ color: "var(--muted)", fontSize: "0.86rem" }}>
-                Tap available seats on the seating map to reserve them for 5 minutes during checkout.
+                Select seats on the theatre map to hold them for 5 minutes during checkout.
               </p>
             ) : (
-              <div className="selected-seat-pills">
+              <div className="ticket-chip-grid">
                 {selectedSeats.map((s) => (
-                  <span key={s.seatNumber} className="selected-seat-pill">
-                    {s.seatNumber} • {s.category} (₹{s.price})
-                  </span>
+                  <div key={s.seatNumber} className="ticket-chip">
+                    <div className="ticket-chip-info">
+                      <strong>{s.row || s.seatNumber.charAt(0)}</strong>
+                      <span className="ticket-chip-sub">row</span>
+                      <strong style={{ marginLeft: 4 }}>
+                        {String(s.number || s.seatNumber.slice(1)).padStart(2, "0")}
+                      </strong>
+                      <span className="ticket-chip-sub">seat</span>
+                    </div>
+                    <span className="ticket-chip-price">₹{s.price}</span>
+                    <button
+                      type="button"
+                      className="ticket-chip-remove"
+                      aria-label={`Remove seat ${s.seatNumber}`}
+                      onClick={() => toggleSeat(s)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
           </div>
 
           {selectedSeats.length > 0 && (
-            <>
-              <hr className="summary-divider" />
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-                <div className="summary-line">
-                  <span style={{ color: "var(--muted)" }}>Tickets Subtotal</span>
-                  <span>₹{subtotal}</span>
-                </div>
-                <div className="summary-line">
-                  <span style={{ color: "var(--muted)" }}>Convenience Fee</span>
-                  <span>₹{convenienceFee}</span>
-                </div>
-                <div className="summary-line">
-                  <span style={{ color: "var(--muted)" }}>GST (18%)</span>
-                  <span>₹{gst}</span>
-                </div>
+            <div className="checkout-breakdown" style={{ padding: "0.75rem 0.9rem" }}>
+              <div className="summary-line" style={{ fontSize: "0.82rem" }}>
+                <span style={{ color: "var(--muted)" }}>Subtotal</span>
+                <span>₹{subtotal}</span>
               </div>
-            </>
+              <div className="summary-line" style={{ fontSize: "0.82rem" }}>
+                <span style={{ color: "var(--muted)" }}>Convenience Fee + GST (18%)</span>
+                <span>₹{convenienceFee + gst}</span>
+              </div>
+            </div>
           )}
 
-          <hr className="summary-divider" />
+          <div className="cinematix-footer-cta">
+            <div>
+              <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Total Payable</div>
+              <div className="summary-total" style={{ fontSize: "1.45rem" }}>
+                ₹{totalAmount}
+              </div>
+            </div>
 
-          <div className="summary-line">
-            <span style={{ color: "var(--muted)" }}>Total Payable</span>
-            <span className="summary-total">₹{totalAmount}</span>
+            <button
+              type="button"
+              className="btn btn-blue"
+              disabled={selectedSeats.length === 0 || holding}
+              onClick={handleProceedToCheckout}
+            >
+              {holding
+                ? "Locking..."
+                : isAuthenticated
+                  ? "Proceed to Checkout"
+                  : "Sign In to Buy"}
+            </button>
           </div>
-
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={selectedSeats.length === 0 || holding}
-            onClick={handleProceedToCheckout}
-          >
-            <Ticket size={18} aria-hidden="true" />
-            {holding
-              ? "Locking Seats..."
-              : isAuthenticated
-                ? `Proceed to Checkout${totalAmount > 0 ? ` • ₹${totalAmount}` : ""}`
-                : "Sign In to Continue"}
-          </button>
 
           <p
             style={{
               display: "flex",
               alignItems: "center",
               gap: "0.45rem",
-              fontSize: "0.78rem",
+              fontSize: "0.76rem",
               color: "var(--muted)",
             }}
           >
-            <ShieldCheck size={15} color="var(--available)" aria-hidden="true" />
-            Protected by 5-minute atomic seat locking &amp; server-verified pricing.
+            <ShieldCheck size={14} color="var(--available)" aria-hidden="true" />
+            Protected by 5-minute atomic MongoDB seat locking &amp; server-verified pricing.
           </p>
         </aside>
+
+        {/* Right Pane: Curved Screen & Seat Map */}
+        <SeatMap show={show} selectedSeats={selectedSeats} onToggleSeat={handleToggleSeat} />
       </div>
 
       {selectedSeats.length > 0 && (
@@ -344,7 +435,7 @@ const SeatSelectionPage = () => {
           </div>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-blue"
             disabled={holding}
             onClick={handleProceedToCheckout}
           >

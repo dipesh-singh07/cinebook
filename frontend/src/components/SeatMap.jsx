@@ -38,29 +38,10 @@ const SeatMap = ({ show, selectedSeats = [], onToggleSeat }) => {
   }, [show]);
 
   return (
-    <div className="seat-map-card">
-      <div className="seat-legend" aria-label="Seat status legend">
-        <span className="legend-item">
-          <span className="legend-swatch available" aria-hidden="true" />
-          Available
-        </span>
-        <span className="legend-item">
-          <span className="legend-swatch selected" aria-hidden="true" />
-          Selected
-        </span>
-        <span className="legend-item">
-          <span className="legend-swatch held" aria-hidden="true" />
-          On Hold
-        </span>
-        <span className="legend-item">
-          <span className="legend-swatch booked" aria-hidden="true" />
-          Booked
-        </span>
-      </div>
-
+    <div className="seat-map-card cinematix-seat-stage">
       <div className="screen-wrap" aria-hidden="true">
         <div className="screen-curve" />
-        <p className="screen-label">SCREEN THIS WAY</p>
+        <p className="screen-label">S C R E E N</p>
       </div>
 
       <div className="seat-sections">
@@ -119,6 +100,25 @@ const SeatMap = ({ show, selectedSeats = [], onToggleSeat }) => {
             })}
           </section>
         ))}
+      </div>
+
+      <div className="seat-legend seat-legend-bottom" aria-label="Seat status legend">
+        <span className="legend-item">
+          <span className="legend-swatch selected" aria-hidden="true" />
+          Selected
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch available" aria-hidden="true" />
+          Available
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch held" aria-hidden="true" />
+          On Hold
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch booked" aria-hidden="true" />
+          Booked
+        </span>
       </div>
     </div>
   );

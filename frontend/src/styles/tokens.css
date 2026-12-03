@@ -1,44 +1,50 @@
 :root {
   color-scheme: dark;
 
-  /* Core Brand Palette */
-  --bg: #0f1014;
-  --surface: #181a20;
-  --surface-elevated: #20232b;
-  --surface-glass: rgba(24, 26, 32, 0.78);
+  /* Core Brand Palette — Obsidian Cinema + Electric Cyan + Crimson */
+  --bg: #0b0d14;
+  --bg-subtle: #0e111a;
+  --surface: #131622;
+  --surface-elevated: #1a1e2e;
+  --surface-glass: rgba(15, 18, 28, 0.82);
   --primary: #f84464;
   --primary-hover: #ff5775;
   --primary-soft: rgba(248, 68, 100, 0.16);
-  --text: #ffffff;
-  --muted: #a0a4b8;
+  --accent-blue: #2f8cff;
+  --accent-blue-soft: rgba(47, 140, 255, 0.16);
+  --accent-violet: #8b5cf6;
+  --accent-violet-soft: rgba(139, 92, 246, 0.16);
+  --text: #f8fafc;
+  --muted: #94a3b8;
   --available: #2ec4b6;
   --available-soft: rgba(46, 196, 182, 0.16);
   --warning: #f59e0b;
   --danger: #ef4444;
-  --booked: #2b2f3a;
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.18);
+  --booked: #232838;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
 
   /* Typography */
   --font-display: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
   --font-body: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
 
   /* Radii */
-  --radius-sm: 8px;
-  --radius-md: 12px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
   --radius-lg: 18px;
   --radius-xl: 24px;
   --radius-pill: 999px;
 
   /* Shadows */
-  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
-  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.58);
+  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.34);
+  --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.65);
   --shadow-primary: 0 8px 24px rgba(248, 68, 100, 0.34);
+  --shadow-blue: 0 8px 24px rgba(47, 140, 255, 0.3);
 
   /* Layout & Spacing */
-  --container-max: 1320px;
-  --header-height: 72px;
+  --container-max: 1400px;
+  --header-height: 70px;
   --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
   --transition-base: 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }

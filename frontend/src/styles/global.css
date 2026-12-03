@@ -8,6 +8,12 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  *,
+  *::before,
+  *::after {
+    box-sizing: inherit;
+  }
+
   body,
   h1,
   h2,
@@ -50,7 +56,10 @@
 @layer base {
   body {
     font-family: var(--font-body);
-    background-color: var(--bg);
+    background:
+      radial-gradient(circle at 12% -10%, rgba(47, 140, 255, 0.12), transparent 40%),
+      radial-gradient(circle at 88% 0%, rgba(248, 68, 100, 0.09), transparent 36%),
+      var(--bg);
     color: var(--text);
     line-height: 1.55;
     min-height: 100dvh;
@@ -67,7 +76,7 @@
   }
 
   :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--available);
+    outline: 2px solid var(--accent-blue);
     outline-offset: 2px;
   }
 
@@ -86,7 +95,7 @@
   select,
   textarea {
     font-size: max(1rem, 1em);
-    background-color: var(--bg);
+    background-color: var(--bg-subtle);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
     padding: 0.65rem 0.9rem;
@@ -97,8 +106,8 @@
   input:focus,
   select:focus,
   textarea:focus {
-    border-color: var(--available);
-    box-shadow: 0 0 0 3px var(--available-soft);
+    border-color: var(--accent-blue);
+    box-shadow: 0 0 0 3px var(--accent-blue-soft);
   }
 
   input:user-invalid,
@@ -107,7 +116,6 @@
     border-color: var(--danger);
   }
 
-  /* Native Modal Dialog containment per modern web guidance */
   dialog:modal {
     overscroll-behavior: contain;
   }
@@ -115,8 +123,8 @@
   dialog::backdrop {
     overflow: hidden;
     overscroll-behavior: contain;
-    background: rgba(6, 7, 10, 0.78);
-    backdrop-filter: blur(6px);
+    background: rgba(6, 7, 12, 0.8);
+    backdrop-filter: blur(8px);
   }
 }
 

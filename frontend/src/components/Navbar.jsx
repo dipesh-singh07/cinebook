@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Clapperboard,
+  Film,
   LogOut,
   MapPin,
   Menu,
@@ -42,16 +43,37 @@ const Navbar = () => {
       <div className="container navbar-inner">
         <Link to="/" className="brand-logo" aria-label="CineBook Home">
           <span className="brand-mark" aria-hidden="true">
-            <Clapperboard size={20} />
+            <Clapperboard size={19} />
           </span>
           <span>
             Cine<span className="brand-accent">Book</span>
           </span>
         </Link>
 
+        <nav className="nav-links" aria-label="Primary">
+          <NavLink to="/" end className="nav-link">
+            <Film size={15} aria-hidden="true" />
+            Discovery
+          </NavLink>
+
+          {isAuthenticated && (
+            <NavLink to="/my-bookings" className="nav-link">
+              <Ticket size={15} aria-hidden="true" />
+              My Bookings
+            </NavLink>
+          )}
+
+          {isAdmin && (
+            <NavLink to="/admin" className="nav-link">
+              <ShieldCheck size={15} aria-hidden="true" />
+              Admin Studio
+            </NavLink>
+          )}
+        </nav>
+
         <search className="navbar-search">
           <form className="navbar-search-form" onSubmit={handleSearchSubmit}>
-            <Search size={17} className="navbar-search-icon" aria-hidden="true" />
+            <Search size={16} className="navbar-search-icon" aria-hidden="true" />
             <label htmlFor="navbar-movie-search" className="visually-hidden">
               Search movies by title, genre, or cast
             </label>
@@ -59,7 +81,7 @@ const Navbar = () => {
               id="navbar-movie-search"
               type="search"
               className="navbar-search-input"
-              placeholder="Search movies, genres, actors..."
+              placeholder="Search movies, genres, cast..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -78,7 +100,7 @@ const Navbar = () => {
 
         <div className="navbar-actions">
           <div className="city-select-wrap">
-            <MapPin size={16} className="city-select-icon" aria-hidden="true" />
+            <MapPin size={15} className="city-select-icon" aria-hidden="true" />
             <label htmlFor="city-selector" className="visually-hidden">
               Select city
             </label>
@@ -96,25 +118,7 @@ const Navbar = () => {
             </select>
           </div>
 
-          <nav className="nav-links" aria-label="Primary">
-            <NavLink to="/" end className="nav-link">
-              Movies
-            </NavLink>
-
-            {isAuthenticated && (
-              <NavLink to="/my-bookings" className="nav-link">
-                <Ticket size={16} aria-hidden="true" />
-                My Bookings
-              </NavLink>
-            )}
-
-            {isAdmin && (
-              <NavLink to="/admin" className="nav-link">
-                <ShieldCheck size={16} aria-hidden="true" />
-                Admin
-              </NavLink>
-            )}
-
+          <div className="nav-auth-desktop">
             {isAuthenticated ? (
               <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
                 <span className="profile-pill" title={user.email}>
@@ -133,12 +137,12 @@ const Navbar = () => {
                 </button>
               </div>
             ) : (
-              <Link to="/login" className="btn btn-primary btn-sm">
+              <Link to="/login" className="btn btn-primary btn-sm" style={{ borderRadius: "var(--radius-pill)" }}>
                 <User size={15} aria-hidden="true" />
                 Sign In
               </Link>
             )}
-          </nav>
+          </div>
 
           <button
             type="button"
@@ -183,7 +187,7 @@ const Navbar = () => {
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
             <Link to="/" className="btn btn-secondary btn-sm" onClick={() => setMobileOpen(false)}>
-              Movies
+              Discovery
             </Link>
             {isAuthenticated && (
               <Link
@@ -200,7 +204,7 @@ const Navbar = () => {
                 className="btn btn-secondary btn-sm"
                 onClick={() => setMobileOpen(false)}
               >
-                Admin Dashboard
+                Admin Studio
               </Link>
             )}
             {isAuthenticated ? (

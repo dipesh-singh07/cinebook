@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Clock, Star, Ticket } from "lucide-react";
+import { ChevronLeft, ChevronRight, Info, Play, Star } from "lucide-react";
 import ImageWithFallback from "./ImageWithFallback";
 
 const HeroCarousel = ({ movies = [] }) => {
@@ -81,7 +81,7 @@ const HeroCarousel = ({ movies = [] }) => {
               aria-label="Previous featured movie"
               onClick={() => scrollToSlide(activeIndex - 1)}
             >
-              <ChevronLeft size={22} />
+              <ChevronLeft size={20} />
             </button>
             <button
               type="button"
@@ -89,7 +89,7 @@ const HeroCarousel = ({ movies = [] }) => {
               aria-label="Next featured movie"
               onClick={() => scrollToSlide(activeIndex + 1)}
             >
-              <ChevronRight size={22} />
+              <ChevronRight size={20} />
             </button>
           </div>
         )}
@@ -114,38 +114,30 @@ const HeroCarousel = ({ movies = [] }) => {
               <div className="hero-gradient" aria-hidden="true" />
               <div className="hero-content">
                 <div className="hero-badges">
-                  <span className="badge badge-primary">Featured Premiere</span>
-                  <span className="badge badge-rating">
-                    <Star size={13} fill="currentColor" aria-hidden="true" />
-                    {Number(movie.rating).toFixed(1)} / 10
+                  <span className="badge badge-glass">
+                    {movie.formats?.[0] || "Cinema"} • {movie.certificate || "UA"}
                   </span>
-                  <span className="badge">{movie.certificate || "UA"}</span>
-                  {movie.duration && (
-                    <span className="badge">
-                      <Clock size={12} aria-hidden="true" />
-                      {Math.floor(movie.duration / 60)}h {movie.duration % 60}m
-                    </span>
-                  )}
-                  {movie.genre?.slice(0, 2).map((g) => (
-                    <span key={g} className="badge">
-                      {g}
-                    </span>
-                  ))}
+                  <span className="badge badge-rating">
+                    <Star size={12} fill="currentColor" aria-hidden="true" />
+                    {Number(movie.rating).toFixed(1)}
+                  </span>
                 </div>
+
                 <h2 className="hero-title">{movie.title}</h2>
-                <p className="hero-desc">{movie.description}</p>
-                {movie.language?.length > 0 && (
-                  <p style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
-                    Available in <strong style={{ color: "#e6e8f2" }}>{movie.language.join(", ")}</strong>
-                    {movie.formats?.length > 0 ? ` • ${movie.formats.slice(0, 3).join(" / ")}` : ""}
-                  </p>
-                )}
+
+                <p className="hero-meta-line">
+                  {movie.formats?.slice(0, 3).join(" • ")}
+                  {movie.duration ? ` • ${Math.floor(movie.duration / 60)}h ${movie.duration % 60}m` : ""}
+                  {movie.genre?.length > 0 ? ` • ${movie.genre.slice(0, 2).join(" • ")}` : ""}
+                </p>
+
                 <div className="hero-actions">
                   <Link to={`/movies/${movie._id}/showtimes`} className="btn btn-primary">
-                    <Ticket size={17} aria-hidden="true" />
-                    Book Now
+                    <Play size={16} fill="currentColor" aria-hidden="true" />
+                    Book Tickets
                   </Link>
-                  <Link to={`/movies/${movie._id}`} className="btn btn-secondary">
+                  <Link to={`/movies/${movie._id}`} className="btn btn-glass">
+                    <Info size={16} aria-hidden="true" />
                     View Details
                   </Link>
                 </div>
