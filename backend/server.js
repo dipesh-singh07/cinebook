@@ -2,12 +2,14 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, ".env") });
 
 const express = require("express");
+const mongoose = require("mongoose");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const helmet = require("helmet");
 
 const { connectDB } = require("./config/db");
 const { seedDatabase } = require("./seed/seed");
+const { getAllowedOrigins, validateEnv } = require("./utils/env");
 const { apiLimiter } = require("./middleware/rateLimitMiddleware");
 const { notFound, errorHandler } = require("./middleware/errorMiddleware");
 
@@ -20,7 +22,8 @@ const adminRoutes = require("./routes/adminRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5001;
-const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:5173";
+
+app.set("trust proxy", 1);
 
 // Security & core middleware
 app.use(
@@ -30,7 +33,15 @@ app.use(
 );
 app.use(
   cors({
-    origin: CLIENT_URL,
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const allowed = getAllowedOrigins();
+      const normalized = origin.replace(/\/+$/, "");
+      if (allowed.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(new Error("CORS policy: Origin not allowed"));
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })
@@ -41,7 +52,12 @@ app.use(cookieParser());
 
 // Health check
 app.get("/api/health", (req, res) => {
-  res.status(200).json({ status: "ok", service: "cinebook-api" });
+  const isDbConnected = mongoose.connection.readyState === 1;
+  res.status(isDbConnected ? 200 : 503).json({
+    status: isDbConnected ? "ok" : "degraded",
+    service: "cinebook-api",
+    db: isDbConnected ? "connected" : "disconnected",
+  });
 });
 
 // Rate limit API endpoints
@@ -65,6 +81,7 @@ app.use(errorHandler);
 
 const startServer = async () => {
   try {
+    validateEnv({ requireMongo: true });
     await connectDB();
     try {
       await seedDatabase({ onlyIfEmpty: true });
@@ -75,7 +92,7 @@ const startServer = async () => {
       console.log(`CineBook server listening on http://localhost:${PORT}`);
     });
   } catch (error) {
-    console.error("Failed to start CineBook server due to database error.");
+    console.error("Failed to start CineBook server:", error.message);
     process.exit(1);
   }
 };

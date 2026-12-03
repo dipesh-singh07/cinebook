@@ -13,8 +13,22 @@ const seatSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     status: {
       type: String,
-      enum: ["available", "booked"],
+      enum: ["available", "held", "booked"],
       default: "available",
+    },
+    heldBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    holdExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    bookingId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Booking",
+      default: null,
     },
   },
   { _id: false }
@@ -106,6 +120,7 @@ const showSchema = new mongoose.Schema(
 );
 
 showSchema.index({ movie: 1, date: 1, theatre: 1 });
+showSchema.index({ date: 1, startTime: 1 });
 showSchema.index({ theatre: 1, date: 1, startTime: 1, screenName: 1 }, { unique: true });
 
 module.exports = mongoose.model("Show", showSchema);

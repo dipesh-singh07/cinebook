@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Calendar, Clock, MapPin, RefreshCw, ShieldCheck, Ticket } from "lucide-react";
 import toast from "react-hot-toast";
+import CheckoutDialog from "../components/CheckoutDialog";
 import SeatMap from "../components/SeatMap";
 import { useAuth } from "../context/AuthContext";
 import { useBooking } from "../context/BookingContext";
@@ -15,12 +16,29 @@ const SeatSelectionPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated } = useAuth();
-  const { selectedSeats, setSelectedSeats, toggleSeat, clearSelection, totalAmount } = useBooking();
+  const {
+    syncShowContext,
+    selectedSeats,
+    setSelectedSeats,
+    toggleSeat,
+    clearSelection,
+    subtotal,
+    convenienceFee,
+    gst,
+    totalAmount,
+  } = useBooking();
 
   const [show, setShow] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [holding, setHolding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [holdData, setHoldData] = useState(null);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    syncShowContext(showId);
+  }, [showId, syncShowContext]);
 
   const fetchShow = useCallback(async () => {
     setLoading(true);
@@ -28,11 +46,13 @@ const SeatSelectionPage = () => {
     try {
       const data = await showService.getShowById(showId);
       setShow(data.show);
-      // Drop any locally selected seats that became booked in the meantime
       setSelectedSeats((prev) =>
         prev.filter((sel) => {
           const fresh = data.show?.seats?.find((s) => s.seatNumber === sel.seatNumber);
-          return fresh && fresh.status === "available";
+          return (
+            fresh &&
+            (fresh.status === "available" || (fresh.status === "held" && fresh.heldByMe))
+          );
         })
       );
     } catch (err) {
@@ -55,7 +75,7 @@ const SeatSelectionPage = () => {
     toggleSeat(seat);
   };
 
-  const handleConfirmBooking = async () => {
+  const handleProceedToCheckout = async () => {
     if (selectedSeats.length === 0) {
       toast.error("Please select at least one available seat.");
       return;
@@ -67,22 +87,62 @@ const SeatSelectionPage = () => {
       return;
     }
 
+    setHolding(true);
+    try {
+      const data = await bookingService.holdSeats({
+        showId,
+        seats: selectedSeats.map((s) => s.seatNumber),
+      });
+      setHoldData(data.hold);
+      setCheckoutOpen(true);
+    } catch (err) {
+      const status = err?.response?.status;
+      toast.error(getErrorMessage(err, "Unable to hold selected seats."));
+      if (status === 409) {
+        await fetchShow();
+      }
+    } finally {
+      setHolding(false);
+    }
+  };
+
+  const handleCancelCheckout = async () => {
+    setCheckoutOpen(false);
+    setHoldData(null);
+    try {
+      await bookingService.releaseHold(showId);
+      await fetchShow();
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const handleHoldExpired = useCallback(async () => {
+    setCheckoutOpen(false);
+    setHoldData(null);
+    toast.error("Your 5-minute seat hold expired. Please select seats again.");
+    await fetchShow();
+  }, [fetchShow]);
+
+  const handleConfirmPayment = async (paymentMethod) => {
     setSubmitting(true);
     try {
       const data = await bookingService.createBooking({
         showId,
         seats: selectedSeats.map((s) => s.seatNumber),
+        paymentMethod,
       });
+      setCheckoutOpen(false);
+      setHoldData(null);
       clearSelection();
       toast.success(`Booking confirmed! Reference: ${data.booking.bookingReference}`);
       navigate("/my-bookings", { state: { newBookingId: data.booking._id } });
     } catch (err) {
       const status = err?.response?.status;
-      const msg = getErrorMessage(err, "Booking failed. Please try again.");
-      toast.error(msg);
-
+      toast.error(getErrorMessage(err, "Booking failed. Please try again."));
       if (status === 409) {
-        // Refresh seat inventory immediately so user sees updated booked seats
+        setCheckoutOpen(false);
+        setHoldData(null);
         await fetchShow();
       }
     } finally {
@@ -117,7 +177,7 @@ const SeatSelectionPage = () => {
   const theatre = show.theatre || {};
 
   return (
-    <div className="container" style={{ paddingTop: "1.5rem" }}>
+    <div className="container seat-page-container" style={{ paddingTop: "1.5rem" }}>
       <div
         style={{
           display: "flex",
@@ -193,7 +253,7 @@ const SeatSelectionPage = () => {
           <div>
             <div className="summary-line" style={{ marginBottom: "0.6rem" }}>
               <span style={{ color: "var(--muted)" }}>
-                Selected Seats ({selectedSeats.length})
+                Selected Seats ({selectedSeats.length}/10)
               </span>
               {selectedSeats.length > 0 && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={clearSelection}>
@@ -204,7 +264,7 @@ const SeatSelectionPage = () => {
 
             {selectedSeats.length === 0 ? (
               <p style={{ color: "var(--muted)", fontSize: "0.86rem" }}>
-                Tap available seats on the seating map to add them to your booking.
+                Tap available seats on the seating map to reserve them for 5 minutes during checkout.
               </p>
             ) : (
               <div className="selected-seat-pills">
@@ -217,6 +277,26 @@ const SeatSelectionPage = () => {
             )}
           </div>
 
+          {selectedSeats.length > 0 && (
+            <>
+              <hr className="summary-divider" />
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                <div className="summary-line">
+                  <span style={{ color: "var(--muted)" }}>Tickets Subtotal</span>
+                  <span>₹{subtotal}</span>
+                </div>
+                <div className="summary-line">
+                  <span style={{ color: "var(--muted)" }}>Convenience Fee</span>
+                  <span>₹{convenienceFee}</span>
+                </div>
+                <div className="summary-line">
+                  <span style={{ color: "var(--muted)" }}>GST (18%)</span>
+                  <span>₹{gst}</span>
+                </div>
+              </div>
+            </>
+          )}
+
           <hr className="summary-divider" />
 
           <div className="summary-line">
@@ -227,15 +307,15 @@ const SeatSelectionPage = () => {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={selectedSeats.length === 0 || submitting}
-            onClick={handleConfirmBooking}
+            disabled={selectedSeats.length === 0 || holding}
+            onClick={handleProceedToCheckout}
           >
             <Ticket size={18} aria-hidden="true" />
-            {submitting
-              ? "Confirming Seats..."
+            {holding
+              ? "Locking Seats..."
               : isAuthenticated
-                ? `Confirm Booking${totalAmount > 0 ? ` • ₹${totalAmount}` : ""}`
-                : "Sign In to Confirm"}
+                ? `Proceed to Checkout${totalAmount > 0 ? ` • ₹${totalAmount}` : ""}`
+                : "Sign In to Continue"}
           </button>
 
           <p
@@ -248,10 +328,40 @@ const SeatSelectionPage = () => {
             }}
           >
             <ShieldCheck size={15} color="var(--available)" aria-hidden="true" />
-            Protected by atomic MongoDB seat locking. Final pricing is verified server-side.
+            Protected by 5-minute atomic seat locking &amp; server-verified pricing.
           </p>
         </aside>
       </div>
+
+      {selectedSeats.length > 0 && (
+        <div className="mobile-checkout-bar">
+          <div>
+            <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+              {selectedSeats.length} {selectedSeats.length === 1 ? "Seat" : "Seats"}:{" "}
+              {selectedSeats.map((s) => s.seatNumber).join(", ")}
+            </div>
+            <div style={{ fontWeight: 800, fontSize: "1.1rem" }}>₹{totalAmount}</div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={holding}
+            onClick={handleProceedToCheckout}
+          >
+            {holding ? "Locking..." : isAuthenticated ? "Checkout" : "Sign In"}
+          </button>
+        </div>
+      )}
+
+      <CheckoutDialog
+        open={checkoutOpen}
+        show={show}
+        holdData={holdData}
+        submitting={submitting}
+        onConfirmPayment={handleConfirmPayment}
+        onCancel={handleCancelCheckout}
+        onExpired={handleHoldExpired}
+      />
     </div>
   );
 };

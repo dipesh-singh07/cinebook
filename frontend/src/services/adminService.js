@@ -5,6 +5,17 @@ export const adminService = {
     const { data } = await api.get("/admin/stats");
     return data;
   },
+  getBookings: async (params = {}) => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== "" && v !== undefined && v !== null && v !== "all")
+    );
+    const { data } = await api.get("/admin/bookings", { params: cleanParams });
+    return data;
+  },
+  verifyTicketReference: async (reference) => {
+    const { data } = await api.get(`/admin/bookings/verify/${encodeURIComponent(reference.trim())}`);
+    return data;
+  },
   createMovie: async (payload) => {
     const { data } = await api.post("/admin/movies", payload);
     return data;

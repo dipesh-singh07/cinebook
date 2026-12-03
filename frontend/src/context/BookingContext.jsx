@@ -1,6 +1,8 @@
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
 export const SUPPORTED_CITIES = ["Delhi-NCR", "Mumbai", "Bengaluru"];
+export const CONVENIENCE_FEE_PER_SEAT = 25;
+export const GST_RATE = 0.18;
 
 const BookingContext = createContext(null);
 
@@ -14,10 +16,19 @@ const getInitialCity = () => {
   return "Delhi-NCR";
 };
 
+export const calculateOrderTotals = (seats = []) => {
+  const subtotal = seats.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
+  const convenienceFee = seats.length * CONVENIENCE_FEE_PER_SEAT;
+  const gst = Math.round(convenienceFee * GST_RATE);
+  const totalAmount = subtotal + convenienceFee + gst;
+  return { subtotal, convenienceFee, gst, totalAmount };
+};
+
 export const BookingProvider = ({ children }) => {
   const [city, setCityState] = useState(getInitialCity);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedShow, setSelectedShow] = useState(null);
+  const [activeShowId, setActiveShowId] = useState(null);
   const [selectedSeats, setSelectedSeats] = useState([]);
 
   const setCity = useCallback((nextCity) => {
@@ -30,8 +41,20 @@ export const BookingProvider = ({ children }) => {
     }
   }, []);
 
+  const syncShowContext = useCallback((showId) => {
+    setActiveShowId((prevId) => {
+      if (prevId && prevId !== showId) {
+        setSelectedSeats([]);
+      }
+      return showId;
+    });
+  }, []);
+
   const toggleSeat = useCallback((seat) => {
-    if (!seat || seat.status !== "available") return;
+    if (!seat) return;
+    const isClaimable = seat.status === "available" || (seat.status === "held" && seat.heldByMe);
+    if (!isClaimable) return;
+
     setSelectedSeats((prev) => {
       const exists = prev.some((s) => s.seatNumber === seat.seatNumber);
       if (exists) {
@@ -48,7 +71,7 @@ export const BookingProvider = ({ children }) => {
     setSelectedSeats([]);
   }, []);
 
-  const totalAmount = selectedSeats.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
+  const totals = useMemo(() => calculateOrderTotals(selectedSeats), [selectedSeats]);
 
   return (
     <BookingContext.Provider
@@ -59,11 +82,16 @@ export const BookingProvider = ({ children }) => {
         setSearchQuery,
         selectedShow,
         setSelectedShow,
+        activeShowId,
+        syncShowContext,
         selectedSeats,
         setSelectedSeats,
         toggleSeat,
         clearSelection,
-        totalAmount,
+        subtotal: totals.subtotal,
+        convenienceFee: totals.convenienceFee,
+        gst: totals.gst,
+        totalAmount: totals.totalAmount,
       }}
     >
       {children}

@@ -31,6 +31,9 @@ const errorHandler = (err, req, res, next) => {
   }
   if (err.details) {
     response.details = err.details;
+    if (err.details.unavailableSeats) {
+      response.unavailableSeats = err.details.unavailableSeats;
+    }
   }
   if (process.env.NODE_ENV !== "production" && statusCode >= 500) {
     response.stack = err.stack;

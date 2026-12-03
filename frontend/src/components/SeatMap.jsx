@@ -49,6 +49,10 @@ const SeatMap = ({ show, selectedSeats = [], onToggleSeat }) => {
           Selected
         </span>
         <span className="legend-item">
+          <span className="legend-swatch held" aria-hidden="true" />
+          On Hold
+        </span>
+        <span className="legend-item">
           <span className="legend-swatch booked" aria-hidden="true" />
           Booked
         </span>
@@ -76,8 +80,17 @@ const SeatMap = ({ show, selectedSeats = [], onToggleSeat }) => {
                   </span>
                   {row.seats.map((seat, idx) => {
                     const isBooked = seat.status === "booked";
+                    const isHeldByOther = seat.status === "held" && !seat.heldByMe;
+                    const isDisabled = isBooked || isHeldByOther;
                     const isSelected = selectedSet.has(seat.seatNumber);
                     const isRecliner = group.category === "Recliner";
+                    const stateLabel = isBooked
+                      ? "booked"
+                      : isHeldByOther
+                        ? "temporarily held"
+                        : isSelected
+                          ? "selected"
+                          : "available";
 
                     return (
                       <span
@@ -87,12 +100,10 @@ const SeatMap = ({ show, selectedSeats = [], onToggleSeat }) => {
                         {idx === midPoint && <span className="seat-aisle-gap" aria-hidden="true" />}
                         <button
                           type="button"
-                          className={`seat-btn ${isRecliner ? "recliner" : ""}`}
-                          disabled={isBooked}
+                          className={`seat-btn ${isRecliner ? "recliner" : ""} ${isHeldByOther ? "held-other" : ""}`}
+                          disabled={isDisabled}
                           aria-pressed={isSelected}
-                          aria-label={`Seat ${seat.seatNumber}, ${seat.category}, ₹${seat.price}, ${
-                            isBooked ? "booked" : isSelected ? "selected" : "available"
-                          }`}
+                          aria-label={`Seat ${seat.seatNumber}, ${seat.category}, ₹${seat.price}, ${stateLabel}`}
                           onClick={() => onToggleSeat(seat)}
                         >
                           {seat.number}

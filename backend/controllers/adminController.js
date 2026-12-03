@@ -1,9 +1,12 @@
+const mongoose = require("mongoose");
 const Movie = require("../models/Movie");
 const Theatre = require("../models/Theatre");
 const Show = require("../models/Show");
 const Booking = require("../models/Booking");
+const bookingService = require("../services/bookingService");
 const { generateShowSeats } = require("../utils/seatGenerator");
 const asyncHandler = require("../utils/asyncHandler");
+const { asPlainString, escapeRegex } = require("../utils/sanitize");
 
 const normalizeArrayField = (val) => {
   if (Array.isArray(val)) {
@@ -18,12 +21,28 @@ const normalizeArrayField = (val) => {
   return [];
 };
 
+const normalizeCast = (cast) => {
+  if (!Array.isArray(cast)) return [];
+  return cast
+    .filter((m) => m && typeof m.name === "string" && typeof m.role === "string")
+    .map((m) => ({
+      name: m.name.trim(),
+      role: m.role.trim(),
+      avatar: typeof m.avatar === "string" ? m.avatar.trim() : "",
+    }))
+    .filter((m) => m.name && m.role);
+};
+
 const getAdminStats = asyncHandler(async (req, res) => {
-  const [moviesCount, theatresCount, showsCount, bookingsCount] = await Promise.all([
+  const [moviesCount, theatresCount, showsCount, bookingsCount, revenueAgg] = await Promise.all([
     Movie.countDocuments(),
     Theatre.countDocuments(),
     Show.countDocuments(),
     Booking.countDocuments({ bookingStatus: "confirmed" }),
+    Booking.aggregate([
+      { $match: { bookingStatus: "confirmed" } },
+      { $group: { _id: null, totalRevenue: { $sum: "$totalAmount" } } },
+    ]),
   ]);
 
   return res.status(200).json({
@@ -32,6 +51,7 @@ const getAdminStats = asyncHandler(async (req, res) => {
       theatresCount,
       showsCount,
       bookingsCount,
+      totalRevenue: revenueAgg[0]?.totalRevenue || 0,
     },
   });
 });
@@ -54,19 +74,23 @@ const createMovie = asyncHandler(async (req, res) => {
     featured,
   } = req.body;
 
+  const parsedGenres = normalizeArrayField(genre);
+  const parsedLanguages = normalizeArrayField(language);
+  const parsedFormats = normalizeArrayField(formats);
+
   const movie = await Movie.create({
     title: title.trim(),
     description: description.trim(),
     poster: poster.trim(),
     backdrop: backdrop.trim(),
-    genre: normalizeArrayField(genre),
-    language: normalizeArrayField(language),
-    formats: normalizeArrayField(formats).length > 0 ? normalizeArrayField(formats) : ["2D"],
+    genre: parsedGenres,
+    language: parsedLanguages,
+    formats: parsedFormats.length > 0 ? parsedFormats : ["2D"],
     duration: Number(duration),
     releaseDate: new Date(releaseDate),
-    rating: Number(rating) || 8.0,
+    rating: rating !== undefined ? Number(rating) : 8.0,
     certificate: certificate || "UA",
-    cast: Array.isArray(cast) ? cast : [],
+    cast: normalizeCast(cast),
     featured: Boolean(featured),
   });
 
@@ -82,7 +106,8 @@ const updateMovie = asyncHandler(async (req, res) => {
   const fields = ["title", "description", "poster", "backdrop", "certificate", "featured"];
   for (const field of fields) {
     if (req.body[field] !== undefined) {
-      movie[field] = typeof req.body[field] === "string" ? req.body[field].trim() : req.body[field];
+      movie[field] =
+        typeof req.body[field] === "string" ? req.body[field].trim() : req.body[field];
     }
   }
   if (req.body.genre !== undefined) movie.genre = normalizeArrayField(req.body.genre);
@@ -91,49 +116,66 @@ const updateMovie = asyncHandler(async (req, res) => {
   if (req.body.duration !== undefined) movie.duration = Number(req.body.duration);
   if (req.body.rating !== undefined) movie.rating = Number(req.body.rating);
   if (req.body.releaseDate !== undefined) movie.releaseDate = new Date(req.body.releaseDate);
-  if (req.body.cast !== undefined) movie.cast = req.body.cast;
+  if (req.body.cast !== undefined) movie.cast = normalizeCast(req.body.cast);
 
   const updatedMovie = await movie.save();
   return res.status(200).json({ message: "Movie updated successfully.", movie: updatedMovie });
 });
 
 const deleteMovie = asyncHandler(async (req, res) => {
-  const movie = await Movie.findById(req.params.id);
-  if (!movie) {
-    return res.status(404).json({ message: "Movie not found." });
-  }
+  const session = await mongoose.startSession();
+  try {
+    session.startTransaction();
 
-  const relatedShows = await Show.find({ movie: movie._id }).select("_id").lean();
-  const showIds = relatedShows.map((s) => s._id);
-
-  if (showIds.length > 0) {
-    const activeBookings = await Booking.countDocuments({
-      show: { $in: showIds },
-      bookingStatus: "confirmed",
-    });
-    if (activeBookings > 0) {
-      return res.status(409).json({
-        message: "Cannot delete movie with active confirmed bookings.",
-      });
+    const movie = await Movie.findById(req.params.id).session(session);
+    if (!movie) {
+      await session.abortTransaction();
+      return res.status(404).json({ message: "Movie not found." });
     }
-    await Show.deleteMany({ _id: { $in: showIds } });
-  }
 
-  await movie.deleteOne();
-  return res.status(200).json({ message: "Movie deleted successfully." });
+    const relatedShows = await Show.find({ movie: movie._id }).select("_id").session(session).lean();
+    const showIds = relatedShows.map((s) => s._id);
+
+    if (showIds.length > 0) {
+      const activeBookings = await Booking.countDocuments({
+        show: { $in: showIds },
+        bookingStatus: "confirmed",
+      }).session(session);
+
+      if (activeBookings > 0) {
+        await session.abortTransaction();
+        return res.status(409).json({
+          message: "Cannot delete movie with active confirmed bookings.",
+        });
+      }
+      await Show.deleteMany({ _id: { $in: showIds } }).session(session);
+    }
+
+    await movie.deleteOne({ session });
+    await session.commitTransaction();
+    return res.status(200).json({ message: "Movie deleted successfully." });
+  } catch (error) {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
 });
 
 // --- THEATRES CRUD ---
 const createTheatre = asyncHandler(async (req, res) => {
   const { name, address, city, facilities } = req.body;
 
+  const parsedFacilities = normalizeArrayField(facilities);
   const theatre = await Theatre.create({
     name: name.trim(),
     address: address.trim(),
     city: city.trim(),
     facilities:
-      normalizeArrayField(facilities).length > 0
-        ? normalizeArrayField(facilities)
+      parsedFacilities.length > 0
+        ? parsedFacilities
         : ["Dolby Atmos", "Recliner Seats", "F&B Counter"],
   });
 
@@ -161,29 +203,48 @@ const updateTheatre = asyncHandler(async (req, res) => {
 });
 
 const deleteTheatre = asyncHandler(async (req, res) => {
-  const theatre = await Theatre.findById(req.params.id);
-  if (!theatre) {
-    return res.status(404).json({ message: "Theatre not found." });
-  }
+  const session = await mongoose.startSession();
+  try {
+    session.startTransaction();
 
-  const relatedShows = await Show.find({ theatre: theatre._id }).select("_id").lean();
-  const showIds = relatedShows.map((s) => s._id);
-
-  if (showIds.length > 0) {
-    const activeBookings = await Booking.countDocuments({
-      show: { $in: showIds },
-      bookingStatus: "confirmed",
-    });
-    if (activeBookings > 0) {
-      return res.status(409).json({
-        message: "Cannot delete theatre with active confirmed bookings.",
-      });
+    const theatre = await Theatre.findById(req.params.id).session(session);
+    if (!theatre) {
+      await session.abortTransaction();
+      return res.status(404).json({ message: "Theatre not found." });
     }
-    await Show.deleteMany({ _id: { $in: showIds } });
-  }
 
-  await theatre.deleteOne();
-  return res.status(200).json({ message: "Theatre deleted successfully." });
+    const relatedShows = await Show.find({ theatre: theatre._id })
+      .select("_id")
+      .session(session)
+      .lean();
+    const showIds = relatedShows.map((s) => s._id);
+
+    if (showIds.length > 0) {
+      const activeBookings = await Booking.countDocuments({
+        show: { $in: showIds },
+        bookingStatus: "confirmed",
+      }).session(session);
+
+      if (activeBookings > 0) {
+        await session.abortTransaction();
+        return res.status(409).json({
+          message: "Cannot delete theatre with active confirmed bookings.",
+        });
+      }
+      await Show.deleteMany({ _id: { $in: showIds } }).session(session);
+    }
+
+    await theatre.deleteOne({ session });
+    await session.commitTransaction();
+    return res.status(200).json({ message: "Theatre deleted successfully." });
+  } catch (error) {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
 });
 
 // --- SHOWS CRUD ---
@@ -215,8 +276,8 @@ const createShow = asyncHandler(async (req, res) => {
     theatre: theatreDoc._id,
     date,
     startTime,
-    format: format || movieDoc.formats?.[0] || "2D",
-    language: language || movieDoc.language?.[0] || "English",
+    format: format?.trim() || movieDoc.formats?.[0] || "2D",
+    language: language?.trim() || movieDoc.language?.[0] || "English",
     screenName: screenName?.trim() || "Audi 1",
     seatConfiguration,
     seatCategories,
@@ -246,12 +307,40 @@ const updateShow = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: "Show not found." });
   }
 
-  if (req.body.movie !== undefined) show.movie = req.body.movie;
-  if (req.body.theatre !== undefined) show.theatre = req.body.theatre;
+  const scheduleFieldsChanged =
+    (req.body.movie !== undefined && req.body.movie !== show.movie.toString()) ||
+    (req.body.theatre !== undefined && req.body.theatre !== show.theatre.toString()) ||
+    (req.body.date !== undefined && req.body.date !== show.date) ||
+    (req.body.startTime !== undefined && req.body.startTime !== show.startTime) ||
+    (req.body.screenName !== undefined && req.body.screenName.trim() !== show.screenName);
+
+  if (scheduleFieldsChanged) {
+    const activeBookings = await Booking.countDocuments({
+      show: show._id,
+      bookingStatus: "confirmed",
+    });
+    if (activeBookings > 0) {
+      return res.status(409).json({
+        message:
+          "Cannot change movie, theatre, date, time, or screen for a show with active confirmed bookings.",
+      });
+    }
+  }
+
+  if (req.body.movie !== undefined) {
+    const movieExists = await Movie.exists({ _id: req.body.movie });
+    if (!movieExists) return res.status(404).json({ message: "Selected movie not found." });
+    show.movie = req.body.movie;
+  }
+  if (req.body.theatre !== undefined) {
+    const theatreExists = await Theatre.exists({ _id: req.body.theatre });
+    if (!theatreExists) return res.status(404).json({ message: "Selected theatre not found." });
+    show.theatre = req.body.theatre;
+  }
   if (req.body.date !== undefined) show.date = req.body.date;
   if (req.body.startTime !== undefined) show.startTime = req.body.startTime;
-  if (req.body.format !== undefined) show.format = req.body.format;
-  if (req.body.language !== undefined) show.language = req.body.language;
+  if (req.body.format !== undefined) show.format = req.body.format.trim();
+  if (req.body.language !== undefined) show.language = req.body.language.trim();
   if (req.body.screenName !== undefined) show.screenName = req.body.screenName.trim();
 
   if (req.body.pricing) {
@@ -291,23 +380,89 @@ const updateShow = asyncHandler(async (req, res) => {
 });
 
 const deleteShow = asyncHandler(async (req, res) => {
-  const show = await Show.findById(req.params.id);
-  if (!show) {
-    return res.status(404).json({ message: "Show not found." });
+  const session = await mongoose.startSession();
+  try {
+    session.startTransaction();
+
+    const show = await Show.findById(req.params.id).session(session);
+    if (!show) {
+      await session.abortTransaction();
+      return res.status(404).json({ message: "Show not found." });
+    }
+
+    const activeBookings = await Booking.countDocuments({
+      show: show._id,
+      bookingStatus: "confirmed",
+    }).session(session);
+
+    if (activeBookings > 0) {
+      await session.abortTransaction();
+      return res.status(409).json({
+        message: "Cannot delete show with active confirmed bookings.",
+      });
+    }
+
+    await show.deleteOne({ session });
+    await session.commitTransaction();
+    return res.status(200).json({ message: "Show deleted successfully." });
+  } catch (error) {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+});
+
+// --- ADMIN BOOKINGS & VERIFICATION ---
+const getAdminBookings = asyncHandler(async (req, res) => {
+  const status = asPlainString(req.query.status);
+  const search = asPlainString(req.query.search);
+  const pageNum = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limitNum = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
+  const skip = (pageNum - 1) * limitNum;
+
+  const query = {};
+  if (status === "confirmed" || status === "cancelled") {
+    query.bookingStatus = status;
+  }
+  if (search) {
+    query.bookingReference = new RegExp(escapeRegex(search.toUpperCase()), "i");
   }
 
-  const activeBookings = await Booking.countDocuments({
-    show: show._id,
-    bookingStatus: "confirmed",
+  const [bookings, total] = await Promise.all([
+    Booking.find(query)
+      .populate({
+        path: "show",
+        select: "date startTime format language screenName movie theatre",
+        populate: [
+          { path: "movie", select: "title poster" },
+          { path: "theatre", select: "name city" },
+        ],
+      })
+      .populate("user", "name email")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    Booking.countDocuments(query),
+  ]);
+
+  return res.status(200).json({
+    bookings,
+    pagination: {
+      page: pageNum,
+      limit: limitNum,
+      total,
+      pages: Math.ceil(total / limitNum),
+    },
   });
-  if (activeBookings > 0) {
-    return res.status(409).json({
-      message: "Cannot delete show with active confirmed bookings.",
-    });
-  }
+});
 
-  await show.deleteOne();
-  return res.status(200).json({ message: "Show deleted successfully." });
+const verifyTicketReference = asyncHandler(async (req, res) => {
+  const booking = await bookingService.verifyBookingByReference(req.params.reference);
+  return res.status(200).json({ booking });
 });
 
 module.exports = {
@@ -321,4 +476,6 @@ module.exports = {
   createShow,
   updateShow,
   deleteShow,
+  getAdminBookings,
+  verifyTicketReference,
 };

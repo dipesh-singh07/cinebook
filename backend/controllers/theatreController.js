@@ -1,8 +1,9 @@
 const Theatre = require("../models/Theatre");
 const asyncHandler = require("../utils/asyncHandler");
+const { asPlainString } = require("../utils/sanitize");
 
 const getTheatres = asyncHandler(async (req, res) => {
-  const { city } = req.query;
+  const city = asPlainString(req.query.city);
   const query = {};
   if (city && city !== "All") {
     query.city = city;

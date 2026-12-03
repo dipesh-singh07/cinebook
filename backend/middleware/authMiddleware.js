@@ -29,4 +29,24 @@ const protect = async (req, res, next) => {
   }
 };
 
-module.exports = { protect };
+/**
+ * Attaches req.user if a valid JWT cookie is present, without blocking anonymous visitors.
+ */
+const optionalAuth = async (req, res, next) => {
+  try {
+    const token = req.cookies?.token;
+    if (!token || !process.env.JWT_SECRET) {
+      return next();
+    }
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await User.findById(decoded.userId).select("-password");
+    if (user) {
+      req.user = user;
+    }
+  } catch {
+    // ignore invalid/expired token for public endpoints
+  }
+  return next();
+};
+
+module.exports = { protect, optionalAuth };

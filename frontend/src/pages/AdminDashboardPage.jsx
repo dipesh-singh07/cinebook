@@ -1,14 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
-import { Building2, CalendarClock, Film, Pencil, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Building2,
+  CalendarClock,
+  CheckCircle2,
+  Film,
+  Pencil,
+  Plus,
+  QrCode,
+  Search,
+  TicketCheck,
+  Trash2,
+} from "lucide-react";
 import toast from "react-hot-toast";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { SUPPORTED_CITIES } from "../context/BookingContext";
 import { formatDateYMD, formatDisplayTime } from "../hooks/useDates";
 import { adminService } from "../services/adminService";
 import { getErrorMessage } from "../services/api";
 import { movieService } from "../services/movieService";
 import { showService } from "../services/showService";
 import { theatreService } from "../services/theatreService";
-import { SUPPORTED_CITIES } from "../context/BookingContext";
 
 const INITIAL_MOVIE_FORM = {
   title: "",
@@ -45,12 +56,29 @@ const INITIAL_SHOW_FORM = {
   classicPrice: "240",
 };
 
+const SHOWS_PAGE_SIZE = 20;
+
 const AdminDashboardPage = () => {
   const [activeTab, setActiveTab] = useState("movies");
-  const [stats, setStats] = useState({ moviesCount: 0, theatresCount: 0, showsCount: 0, bookingsCount: 0 });
+  const [stats, setStats] = useState({
+    moviesCount: 0,
+    theatresCount: 0,
+    showsCount: 0,
+    bookingsCount: 0,
+    totalRevenue: 0,
+  });
   const [movies, setMovies] = useState([]);
   const [theatres, setTheatres] = useState([]);
   const [shows, setShows] = useState([]);
+  const [showFilterCity, setShowFilterCity] = useState("All");
+  const [showPage, setShowPage] = useState(1);
+
+  const [bookings, setBookings] = useState([]);
+  const [bookingStatusFilter, setBookingStatusFilter] = useState("all");
+  const [verifyRef, setVerifyRef] = useState("");
+  const [verifiedBooking, setVerifiedBooking] = useState(null);
+  const [verifying, setVerifying] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -69,11 +97,12 @@ const AdminDashboardPage = () => {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [statsRes, moviesRes, theatresRes, showsRes] = await Promise.all([
+      const [statsRes, moviesRes, theatresRes, showsRes, bookingsRes] = await Promise.all([
         adminService.getStats(),
         movieService.getMovies({ limit: 50 }),
         theatreService.getTheatres(),
-        showService.getShows({}),
+        showService.getShows({ includePast: "true" }),
+        adminService.getBookings({ status: bookingStatusFilter, limit: 25 }),
       ]);
       setStats(statsRes.stats || {});
       const movieList = moviesRes.movies || [];
@@ -81,6 +110,7 @@ const AdminDashboardPage = () => {
       setMovies(movieList);
       setTheatres(theatreList);
       setShows(showsRes.shows || []);
+      setBookings(bookingsRes.bookings || []);
 
       setShowForm((prev) => ({
         ...prev,
@@ -92,11 +122,22 @@ const AdminDashboardPage = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [bookingStatusFilter]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const filteredShows = useMemo(() => {
+    if (showFilterCity === "All") return shows;
+    return shows.filter((s) => s.theatre?.city === showFilterCity);
+  }, [shows, showFilterCity]);
+
+  const totalShowPages = Math.max(1, Math.ceil(filteredShows.length / SHOWS_PAGE_SIZE));
+  const paginatedShows = filteredShows.slice(
+    (showPage - 1) * SHOWS_PAGE_SIZE,
+    showPage * SHOWS_PAGE_SIZE
+  );
 
   // --- MOVIE HANDLERS ---
   const handleMovieSubmit = async (e) => {
@@ -231,6 +272,22 @@ const AdminDashboardPage = () => {
     });
   };
 
+  const handleVerifyReference = async (e) => {
+    e.preventDefault();
+    if (!verifyRef.trim()) return;
+    setVerifying(true);
+    setVerifiedBooking(null);
+    try {
+      const data = await adminService.verifyTicketReference(verifyRef);
+      setVerifiedBooking(data.booking);
+      toast.success("Ticket reference located");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Reference not found."));
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   // --- DELETE CONFIRMATION ---
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -255,7 +312,7 @@ const AdminDashboardPage = () => {
         <div>
           <h1 className="section-title">Admin Studio</h1>
           <p className="section-subtitle">
-            Manage movies, theatres, and upcoming show schedules across all cities
+            Manage movies, theatres, schedules, and verify customer bookings across all cities
           </p>
         </div>
       </div>
@@ -277,6 +334,12 @@ const AdminDashboardPage = () => {
           <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Confirmed Bookings</div>
           <div className="stat-value" style={{ color: "var(--available)" }}>
             {stats.bookingsCount ?? 0}
+          </div>
+        </div>
+        <div className="stat-card">
+          <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Confirmed Revenue</div>
+          <div className="stat-value" style={{ color: "var(--primary)" }}>
+            ₹{(stats.totalRevenue ?? 0).toLocaleString("en-IN")}
           </div>
         </div>
       </section>
@@ -316,6 +379,18 @@ const AdminDashboardPage = () => {
           <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
             <CalendarClock size={16} aria-hidden="true" />
             Shows ({shows.length})
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "bookings"}
+          className="tab-btn"
+          onClick={() => setActiveTab("bookings")}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+            <TicketCheck size={16} aria-hidden="true" />
+            Bookings &amp; Verify
           </span>
         </button>
       </div>
@@ -503,7 +578,7 @@ const AdminDashboardPage = () => {
             </table>
           </div>
         </div>
-      ) : (
+      ) : activeTab === "shows" ? (
         <div className="admin-grid">
           <form className="panel-card form-stack" style={{ marginTop: 0 }} onSubmit={handleShowSubmit}>
             <h2 style={{ fontSize: "1.15rem" }}>
@@ -576,38 +651,187 @@ const AdminDashboardPage = () => {
             </div>
           </form>
 
-          <div className="data-table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Movie</th>
-                  <th scope="col">Theatre</th>
-                  <th scope="col">Date & Time</th>
-                  <th scope="col">Seats</th>
-                  <th scope="col">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shows.slice(0, 40).map((s) => (
-                  <tr key={s._id}>
-                    <td><strong>{s.movie?.title || "Movie"}</strong></td>
-                    <td style={{ color: "var(--muted)" }}>{s.theatre?.name} ({s.theatre?.city})</td>
-                    <td>{s.date} • {formatDisplayTime(s.startTime)}</td>
-                    <td>{s.availableSeats}/{s.totalSeats}</td>
-                    <td>
-                      <div style={{ display: "flex", gap: "0.4rem" }}>
-                        <button type="button" className="btn btn-secondary btn-sm" aria-label={`Edit show ${s.date} ${s.startTime}`} onClick={() => startEditShow(s)}>
-                          <Pencil size={14} />
-                        </button>
-                        <button type="button" className="btn btn-danger btn-sm" aria-label={`Delete show ${s.date} ${s.startTime}`} onClick={() => setDeleteTarget({ type: "show", id: s._id, name: `${s.movie?.title || "Show"} (${s.date} ${s.startTime})` })}>
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
+          <div>
+            <div className="admin-table-toolbar">
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <label htmlFor="admin-show-city" className="chip-label">City</label>
+                <select
+                  id="admin-show-city"
+                  className="filter-select"
+                  value={showFilterCity}
+                  onChange={(e) => {
+                    setShowFilterCity(e.target.value);
+                    setShowPage(1);
+                  }}
+                >
+                  <option value="All">All Cities ({shows.length})</option>
+                  {SUPPORTED_CITIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "var(--muted)" }}>
+                <span>Page {showPage} of {totalShowPages}</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={showPage <= 1}
+                  onClick={() => setShowPage((p) => Math.max(1, p - 1))}
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={showPage >= totalShowPages}
+                  onClick={() => setShowPage((p) => Math.min(totalShowPages, p + 1))}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Movie</th>
+                    <th scope="col">Theatre</th>
+                    <th scope="col">Date &amp; Time</th>
+                    <th scope="col">Seats</th>
+                    <th scope="col">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {paginatedShows.map((s) => (
+                    <tr key={s._id}>
+                      <td><strong>{s.movie?.title || "Movie"}</strong></td>
+                      <td style={{ color: "var(--muted)" }}>{s.theatre?.name} ({s.theatre?.city})</td>
+                      <td>{s.date} • {formatDisplayTime(s.startTime)}</td>
+                      <td>{s.availableSeats}/{s.totalSeats}</td>
+                      <td>
+                        <div style={{ display: "flex", gap: "0.4rem" }}>
+                          <button type="button" className="btn btn-secondary btn-sm" aria-label={`Edit show ${s.date} ${s.startTime}`} onClick={() => startEditShow(s)}>
+                            <Pencil size={14} />
+                          </button>
+                          <button type="button" className="btn btn-danger btn-sm" aria-label={`Delete show ${s.date} ${s.startTime}`} onClick={() => setDeleteTarget({ type: "show", id: s._id, name: `${s.movie?.title || "Show"} (${s.date} ${s.startTime})` })}>
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="admin-grid">
+          <form className="panel-card form-stack" style={{ marginTop: 0 }} onSubmit={handleVerifyReference}>
+            <h2 style={{ fontSize: "1.15rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <QrCode size={18} color="var(--primary)" aria-hidden="true" />
+              Verify Ticket Reference
+            </h2>
+            <p style={{ color: "var(--muted)", fontSize: "0.86rem" }}>
+              Enter a booking reference code from a customer&apos;s QR pass to validate entry.
+            </p>
+            <div className="field-group">
+              <label htmlFor="verify-ref" className="field-label">Booking Reference</label>
+              <input
+                id="verify-ref"
+                placeholder="CB-20261203-XXXXXXXX"
+                value={verifyRef}
+                onChange={(e) => setVerifyRef(e.target.value.toUpperCase())}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={verifying}>
+              <Search size={16} aria-hidden="true" />
+              {verifying ? "Checking..." : "Verify Ticket"}
+            </button>
+
+            {verifiedBooking && (
+              <div className="checkout-summary-box" style={{ marginTop: "0.5rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className={`badge ${verifiedBooking.bookingStatus === "cancelled" ? "badge-danger" : "badge-available"}`}>
+                    <CheckCircle2 size={12} aria-hidden="true" />
+                    {verifiedBooking.bookingStatus.toUpperCase()}
+                  </span>
+                  <strong>₹{verifiedBooking.totalAmount}</strong>
+                </div>
+                <div style={{ fontWeight: 700, marginTop: "0.35rem" }}>
+                  {verifiedBooking.show?.movie?.title}
+                </div>
+                <div style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+                  {verifiedBooking.user?.name} ({verifiedBooking.user?.email})
+                </div>
+                <div style={{ fontSize: "0.84rem" }}>
+                  Seats: <strong>{verifiedBooking.selectedSeats?.map((s) => s.seatNumber).join(", ")}</strong>
+                </div>
+              </div>
+            )}
+          </form>
+
+          <div>
+            <div className="admin-table-toolbar">
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <label htmlFor="admin-booking-status" className="chip-label">Status</label>
+                <select
+                  id="admin-booking-status"
+                  className="filter-select"
+                  value={bookingStatusFilter}
+                  onChange={(e) => setBookingStatusFilter(e.target.value)}
+                >
+                  <option value="all">All Bookings</option>
+                  <option value="confirmed">Confirmed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Reference</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Movie &amp; Show</th>
+                    <th scope="col">Seats</th>
+                    <th scope="col">Amount</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bookings.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: "center", color: "var(--muted)" }}>
+                        No bookings match this filter yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    bookings.map((b) => (
+                      <tr key={b._id}>
+                        <td style={{ fontFamily: "monospace", fontWeight: 600 }}>{b.bookingReference}</td>
+                        <td>{b.user?.name || "Customer"}</td>
+                        <td>
+                          <div><strong>{b.show?.movie?.title}</strong></div>
+                          <div style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
+                            {b.show?.date} • {formatDisplayTime(b.show?.startTime)}
+                          </div>
+                        </td>
+                        <td>{b.selectedSeats?.map((s) => s.seatNumber).join(", ")}</td>
+                        <td>₹{b.totalAmount}</td>
+                        <td>
+                          <span className={`badge ${b.bookingStatus === "cancelled" ? "badge-danger" : "badge-available"}`}>
+                            {b.bookingStatus}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

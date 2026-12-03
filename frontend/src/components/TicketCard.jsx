@@ -1,16 +1,27 @@
-import { Calendar, Clock, MapPin, Ticket } from "lucide-react";
+import { Ban, Calendar, Clock, Expand, MapPin, Ticket } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import ImageWithFallback from "./ImageWithFallback";
 import { formatDisplayTime } from "../hooks/useDates";
 
-const TicketCard = ({ booking, highlight = false }) => {
+const isUpcomingShow = (show) => {
+  if (!show?.date || !show?.startTime) return false;
+  const [y, m, d] = show.date.split("-").map(Number);
+  const [hh, mm] = show.startTime.split(":").map(Number);
+  const showDate = new Date(y, m - 1, d, hh, mm, 0, 0);
+  return showDate.getTime() > Date.now();
+};
+
+const TicketCard = ({ booking, highlight = false, onCancel, onViewPass }) => {
   const show = booking?.show || {};
   const movie = show?.movie || {};
   const theatre = show?.theatre || {};
   const seats = booking?.selectedSeats || [];
+  const isCancelled = booking.bookingStatus === "cancelled";
+  const canCancel = !isCancelled && isUpcomingShow(show);
 
   const qrPayload = JSON.stringify({
     ref: booking.bookingReference,
+    status: booking.bookingStatus,
     movie: movie.title,
     theatre: theatre.name,
     date: show.date,
@@ -21,9 +32,9 @@ const TicketCard = ({ booking, highlight = false }) => {
 
   return (
     <article
-      className="ticket-card"
+      className={`ticket-card ${isCancelled ? "ticket-cancelled" : ""}`}
       style={
-        highlight
+        highlight && !isCancelled
           ? {
               borderColor: "var(--available)",
               boxShadow: "0 0 0 2px rgba(46, 196, 182, 0.28), var(--shadow-md)",
@@ -39,15 +50,15 @@ const TicketCard = ({ booking, highlight = false }) => {
           className="ticket-poster"
         />
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
-            <span className="badge badge-available">
-              {booking.bookingStatus === "confirmed" ? "CONFIRMED" : booking.bookingStatus}
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", minWidth: 0 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+            <span className={`badge ${isCancelled ? "badge-danger" : "badge-available"}`}>
+              {isCancelled ? "CANCELLED • REFUNDED" : "CONFIRMED"}
             </span>
             <span className="badge">{show.format || "2D"}</span>
           </div>
 
-          <h2 style={{ fontSize: "1.2rem", fontWeight: 700 }}>{movie.title || "Movie"}</h2>
+          <h2 style={{ fontSize: "1.18rem", fontWeight: 700 }}>{movie.title || "Movie"}</h2>
 
           <p
             style={{
@@ -62,6 +73,7 @@ const TicketCard = ({ booking, highlight = false }) => {
             <span>
               {theatre.name}
               {theatre.city ? `, ${theatre.city}` : ""}
+              {show.screenName ? ` • ${show.screenName}` : ""}
             </span>
           </p>
 
@@ -95,7 +107,7 @@ const TicketCard = ({ booking, highlight = false }) => {
       <div className="ticket-tear" aria-hidden="true" />
 
       <div className="ticket-bottom">
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem", minWidth: 0 }}>
           <span
             style={{
               fontSize: "0.74rem",
@@ -109,7 +121,7 @@ const TicketCard = ({ booking, highlight = false }) => {
           <strong
             style={{
               fontFamily: "monospace",
-              fontSize: "1rem",
+              fontSize: "0.96rem",
               letterSpacing: "0.05em",
               color: "var(--text)",
             }}
@@ -121,20 +133,49 @@ const TicketCard = ({ booking, highlight = false }) => {
               display: "inline-flex",
               alignItems: "center",
               gap: "0.35rem",
-              color: "var(--available)",
+              color: isCancelled ? "var(--muted)" : "var(--available)",
               fontWeight: 700,
-              fontSize: "1rem",
-              marginTop: "0.2rem",
+              fontSize: "0.98rem",
+              marginTop: "0.15rem",
             }}
           >
             <Ticket size={15} aria-hidden="true" />
-            Total Paid: ₹{booking.totalAmount}
+            {isCancelled ? `Refunded: ₹${booking.totalAmount}` : `Total Paid: ₹${booking.totalAmount}`}
           </div>
+          {booking.paymentMethod && (
+            <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+              Paid via {booking.paymentMethod}
+            </span>
+          )}
         </div>
 
         <div className="qr-box" aria-label={`QR code for booking ${booking.bookingReference}`}>
           <QRCodeSVG value={qrPayload} size={84} level="M" />
         </div>
+      </div>
+
+      <div className="ticket-actions">
+        {onViewPass && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ flex: 1 }}
+            onClick={() => onViewPass(booking)}
+          >
+            <Expand size={14} aria-hidden="true" />
+            View / Print Pass
+          </button>
+        )}
+        {canCancel && onCancel && (
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            onClick={() => onCancel(booking)}
+          >
+            <Ban size={14} aria-hidden="true" />
+            Cancel
+          </button>
+        )}
       </div>
     </article>
   );

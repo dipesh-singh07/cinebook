@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Star, Ticket } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock, Star, Ticket } from "lucide-react";
 import ImageWithFallback from "./ImageWithFallback";
 
 const HeroCarousel = ({ movies = [] }) => {
@@ -119,7 +119,14 @@ const HeroCarousel = ({ movies = [] }) => {
                     <Star size={13} fill="currentColor" aria-hidden="true" />
                     {Number(movie.rating).toFixed(1)} / 10
                   </span>
-                  {movie.genre?.slice(0, 3).map((g) => (
+                  <span className="badge">{movie.certificate || "UA"}</span>
+                  {movie.duration && (
+                    <span className="badge">
+                      <Clock size={12} aria-hidden="true" />
+                      {Math.floor(movie.duration / 60)}h {movie.duration % 60}m
+                    </span>
+                  )}
+                  {movie.genre?.slice(0, 2).map((g) => (
                     <span key={g} className="badge">
                       {g}
                     </span>
@@ -127,6 +134,12 @@ const HeroCarousel = ({ movies = [] }) => {
                 </div>
                 <h2 className="hero-title">{movie.title}</h2>
                 <p className="hero-desc">{movie.description}</p>
+                {movie.language?.length > 0 && (
+                  <p style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+                    Available in <strong style={{ color: "#e6e8f2" }}>{movie.language.join(", ")}</strong>
+                    {movie.formats?.length > 0 ? ` • ${movie.formats.slice(0, 3).join(" / ")}` : ""}
+                  </p>
+                )}
                 <div className="hero-actions">
                   <Link to={`/movies/${movie._id}/showtimes`} className="btn btn-primary">
                     <Ticket size={17} aria-hidden="true" />

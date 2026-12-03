@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Film, RefreshCw } from "lucide-react";
+import { Film, Globe, MapPin, RefreshCw } from "lucide-react";
 import HeroCarousel from "../components/HeroCarousel";
 import MovieCard from "../components/MovieCard";
 import MovieFilters from "../components/MovieFilters";
@@ -20,6 +20,7 @@ const HomePage = () => {
   const [selectedGenre, setSelectedGenre] = useState("All");
   const [selectedLanguage, setSelectedLanguage] = useState("All");
   const [selectedFormat, setSelectedFormat] = useState("All");
+  const [cityOnly, setCityOnly] = useState(true);
 
   const [heroLoading, setHeroLoading] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -54,6 +55,7 @@ const HomePage = () => {
         genre: selectedGenre,
         language: selectedLanguage,
         format: selectedFormat,
+        city: cityOnly ? city : "All",
       });
       setMovies(data.movies || []);
       if (data.facets) {
@@ -64,7 +66,7 @@ const HomePage = () => {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, selectedGenre, selectedLanguage, selectedFormat]);
+  }, [debouncedSearch, selectedGenre, selectedLanguage, selectedFormat, cityOnly, city]);
 
   useEffect(() => {
     fetchMovies();
@@ -84,16 +86,40 @@ const HomePage = () => {
       <section aria-label="Recommended movies catalog">
         <div className="section-header">
           <div>
-            <h1 className="section-title">Now Showing in {city}</h1>
+            <h1 className="section-title">
+              {cityOnly ? `Now Showing in ${city}` : "All CineBook Movies"}
+            </h1>
             <p className="section-subtitle">
-              Book IMAX, 4DX, and Dolby Atmos seats across top theatres in {city}
+              {cityOnly
+                ? `Movies with upcoming IMAX, 4DX, and Dolby Atmos shows in ${city}`
+                : "Complete catalog across Delhi-NCR, Mumbai, and Bengaluru"}
             </p>
           </div>
-          {!loading && !error && (
-            <span className="badge">
-              {movies.length} {movies.length === 1 ? "movie" : "movies"} available
-            </span>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="filter-chip"
+              aria-pressed={cityOnly}
+              onClick={() => setCityOnly((prev) => !prev)}
+            >
+              {cityOnly ? (
+                <>
+                  <MapPin size={13} aria-hidden="true" style={{ display: "inline", marginRight: 5 }} />
+                  {city} Shows Only
+                </>
+              ) : (
+                <>
+                  <Globe size={13} aria-hidden="true" style={{ display: "inline", marginRight: 5 }} />
+                  Showing All Cities
+                </>
+              )}
+            </button>
+            {!loading && !error && (
+              <span className="badge">
+                {movies.length} {movies.length === 1 ? "movie" : "movies"} available
+              </span>
+            )}
+          </div>
         </div>
 
         <MovieFilters
@@ -126,11 +152,20 @@ const HomePage = () => {
             <Film size={36} color="var(--muted)" aria-hidden="true" />
             <h2>No matching movies found</h2>
             <p style={{ color: "var(--muted)" }}>
-              Try clearing your search query or adjusting the genre, language, or format filters.
+              {cityOnly
+                ? `No upcoming shows matched your filters in ${city}. Try resetting filters or browsing all cities.`
+                : "Try clearing your search query or adjusting the genre, language, or format filters."}
             </p>
-            <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
-              Reset All Filters
-            </button>
+            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", justifyContent: "center" }}>
+              <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
+                Reset All Filters
+              </button>
+              {cityOnly && (
+                <button type="button" className="btn btn-primary" onClick={() => setCityOnly(false)}>
+                  Browse All Cities
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="movies-grid">
