@@ -18,6 +18,9 @@ CineBook is a production-oriented cinema ticketing platform built with React 18,
 ### Confirmed Digital Ticket with QR Code (`1440 × 900`)
 ![CineBook Digital Ticket](screenshots/04-digital-ticket.png)
 
+### Admin Studio — Cinema Operations & Analytics (`1440 × 900`)
+![CineBook Admin Studio Analytics](screenshots/05-admin-analytics.png)
+
 ---
 
 ## Key Features
